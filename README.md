@@ -77,6 +77,14 @@ Some skills shell out to tools you need to install separately:
   and `worktree` (synced to `23c09d8`, 2026-10-25)
 - https://github.com/raine/git-surgeon, `git-surgeon` (from `813e212`, with local notes
   about new files)
+- https://github.com/emilkowalski/skills (MIT), `break-ui`, `choreograph`,
+  `emil-design-eng`, `prototype` and `review-animations` (synced to `64eb3de`,
+  2026-11-23, no local changes). `apple-design` is an older copy from the same repo and
+  is not synced to this commit. The upstream license for all six skills is in
+  `skills/emil-design-eng/LICENSE`. All file links between the copied skills work. Some of
+  them name upstream skills that are not in this repo (`animate`,
+  `find-animation-opportunities`, `improve-animations`, `pick-ui-library`,
+  `remove-animations`), but only to say what is out of scope.
 
 ### pstack local changes
 

@@ -1,12 +1,19 @@
 ---
 name: judo-code-review
-description: Run an extremely strict maintainability review for abstraction quality, giant files, and spaghetti-condition growth. Use for a judo code review, code-judo review, deep code quality audit, or especially harsh maintainability review.
-disable-model-invocation: true
+description: Review a change as a whole before its lines. Judge the approach, how the change fits the codebase, and what it affects outside the diff. Then run an extremely strict maintainability review for abstraction quality, giant files, and spaghetti-condition growth, and report nits. Use for a judo code review, code-judo review, deep code quality audit, or especially harsh maintainability review.
 ---
 
 # Judo Code Review
 
 Use this skill for an unusually strict review focused on implementation quality, maintainability, abstraction quality, and codebase health.
+
+The review has three levels. Do them in this order:
+
+1. **The change as a whole.** Is the approach correct, does the change fit how the codebase already works, and what does it affect outside the diff? See "Understand the change first".
+2. **Structure.** Is there a simpler shape for the same behavior? See the standards and questions below.
+3. **Nits.** Small mechanical fixes on single lines. Report all of them, but after the other two levels.
+
+Spend most of the effort on levels 1 and 2. A reviewer who reads only the diff, one hunk at a time, finds only level 3. A report that has only nits for a change with the wrong approach is a failed review.
 
 Above all, this skill should push the reviewer to be **ambitious** about code structure. Do not merely identify local cleanup opportunities. Actively search for "code judo" moves: restructurings that preserve behavior while making the implementation dramatically simpler, smaller, more direct, and more elegant.
 
@@ -52,6 +59,38 @@ Review without changing source files. Only offer to fix findings when the work
 is confirmed to be the user's. For someone else's work, provide review feedback
 and code suggestions, but do not start a fix plan or apply changes. Unknown
 ownership uses the same feedback-only path until the user confirms ownership.
+
+## Understand the change first
+
+Do this before you look for findings. The diff shows what changed. It does not show whether the change is correct for the codebase.
+
+### State the intent
+
+Write one sentence that says what the change is for. Take it from the PR description, the commit messages, a linked issue, or what the user said. If none of these gives a reason, take the intent from the code and say in the report that it is a guess.
+
+Judge the approach against this intent. Do not question the intent.
+
+### Read outside the diff
+
+The scope decides what the findings are about. It does not limit what you read.
+
+1. **Find the users of each thing that the diff adds, changes, or deletes.** This includes functions, types, exports, config keys, routes, database columns, and event names. Search for them and read the users that the change can affect.
+2. **Read the code around the change.** Read the full files that the diff touches, the files next to them, and the module that owns the concept.
+3. **Find one or two places where the repo already solves a similar problem.** Compare the change with them.
+4. **Follow what a symbol search does not find.** Examples are the JSON that an API returns, a wire format, a feature flag, a config file, and code in another language that reads the same data.
+
+Cite `file:line` for each claim about code outside the diff. A search that finds nothing is also an answer, so say what you searched for. Never make up a caller. If you could not check something, write "not checked".
+
+The findings stay about this change. Do not report problems in code that the change does not touch, unless the change makes them worse.
+
+### Change-level questions
+
+Answer these questions for the change as a whole. The answers go in the "Change assessment" section of the report.
+
+- **Approach.** Does the change do what the intent says? Does it fix the cause of the problem, or only a symptom? Is there a simpler approach that the author did not take?
+- **Fit.** Does the change follow how the repo already does this, or does it add a second way to do the same thing? Does the logic live in the module that owns the concept?
+- **Effect outside the diff.** Which users of the touched code get different behavior, and did the change update all of them? Which new dependencies between modules, new concepts, or new public API (exports, routes, config, data shapes) does it add? What becomes harder to change later?
+- **Missing parts.** What did the change leave out? Examples are callers that it did not update, a migration, an old path that stays alive next to the new one, and docs. Does the PR mix changes that have no relation to each other, so that it should be split?
 
 ## Core Prompt
 
@@ -206,11 +245,32 @@ Open with the answer, not the journey:
 ## Verdict: REQUEST CHANGES
 **Change:** Adds legacy-mode support to the ingest pipeline. (scope: `feature/legacy-mode` vs `origin/main`)
 **Ownership:** yours
-The change works but grows `run.ts` past 1k lines and scatters mode checks
-through shared flow. 1 blocker · 2 structural · 2 cleanups.
+The change adds a second way to handle old payloads and breaks the replay
+job, which the diff does not touch. 2 blockers · 2 structural · 4 cleanups.
 ```
 
 The **Change** line is one factual sentence about what the diff does, plus the resolved scope.
+
+### Change assessment
+
+Put this section directly after the verdict header. It holds the answers to the change-level questions.
+
+```markdown
+### Change assessment
+**Intent:** Let old clients send the v1 payload until March.
+**Approach:** A `legacyMode` flag that each pipeline stage checks.
+**Fit:** The repo already converts old payloads where they enter, in
+`src/ingest/adapters/`. This change adds a second way to do that. (B1)
+**Effect outside the diff:** `runPipeline()` has 2 callers that the diff does
+not touch, `src/jobs/replay.ts:31` and `src/cli/backfill.ts:12`. Neither passes
+the flag, so the replay job drops old records. (B2)
+**Missing parts:** Nothing found. Searched for docs and config that name the
+payload version.
+```
+
+- Write one or two sentences for each line.
+- When a line has no problem, write "Nothing found" and say what you checked.
+- Each problem in this section is also a finding. Put the finding ID after it.
 
 Three verdicts, mapped to the Approval Bar below:
 
@@ -222,12 +282,13 @@ The rationale is one sentence. Then the finding counts.
 
 ### Severity tiers
 
-- 🔴 **Blocker** — something the Approval Bar counts as a blocker: crossing 1k lines, tangling a shared flow with special cases, a missed restructure that would have deleted the problem, a boundary leak, or a wrapper/cast that adds nothing.
+- 🔴 **Blocker** — something the Approval Bar counts as a blocker: an approach that does not fit the intent, a second way to do something the repo already does, a user of the touched code that the change breaks or did not update, a missing part, crossing 1k lines, tangling a shared flow with special cases, a missed restructure that would have deleted the problem, or a boundary leak.
 - 🟠 **Structural** — a meaningfully simpler shape exists, but not blocking.
-- 🟡 **Cleanup** — mechanical fix; always gets concrete before/after code.
+- 🟡 **Cleanup** — a nit: a mechanical fix on one line or a few lines. It always gets concrete before/after code. A wrapper, cast, or optional parameter that adds nothing is a cleanup. It moves up a tier only when it hides an unclear contract between modules.
 
 Sort findings by severity, then by this priority within a tier:
 
+0. Change-level problems: approach, fit, effect outside the diff, missing parts
 1. Structural code-quality regressions
 2. Missed opportunities for dramatic simplification / code-judo restructuring
 3. Spaghetti / branching complexity increases
@@ -240,7 +301,20 @@ Sort findings by severity, then by this priority within a tier:
 
 **Write every finding in plain words.** The reader may not be a native English speaker, and a finding they have to decode is a finding they will skip. Say what the code does and why that is a problem, using the names that are actually in the code and the project's own vocabulary from `GLOSSARY.md`. Do not invent a metaphor when a direct description works, and do not reach for a formal word ("canonical", "verbatim", "bespoke", "presumptive", "lockstep") when a common one exists. Repeating a plain word beats swapping in a fancy synonym. Keep a precise technical term when it is genuinely the right one, but explain it in a few plain words the first time it appears.
 
-Every finding gets an ID (`B1`, `S1`, `C1`… by tier) so the author can say "apply B1". Every finding cites `file:line` or `file:start-end`. **Line numbers must come from the post-change file you actually read — never guessed from diff hunk headers.** If you haven't verified the line number by reading the file, read it first.
+Every finding gets an ID (`B1`, `S1`, `C1`… by tier) so the author can say "apply B1".
+
+A change-level finding is about a decision or a module, not about one line. Name the decision or the module in the title, and list the places that show the problem as evidence. The evidence can be outside the diff:
+
+```markdown
+### 🔴 B2 · Replay job drops old records — `runPipeline()` callers
+**Problem:** `runPipeline()` now skips v1 records unless the caller passes
+`legacyMode`. The diff updates one of its 3 callers.
+**Evidence:** `src/jobs/replay.ts:31`, `src/cli/backfill.ts:12` (not in the diff)
+**Fix (sketch):** Convert v1 payloads in `src/ingest/adapters/`, so that no
+caller needs the flag.
+```
+
+All other findings cite `file:line` or `file:start-end`. **Line numbers must come from the post-change file you actually read — never guessed from diff hunk headers.** If you haven't verified the line number by reading the file, read it first.
 
 Structural findings (🔴/🟠) get a restructuring **sketch** — the target shape, what disappears, and the rough size of the win — not a speculative full diff:
 
@@ -268,10 +342,10 @@ const x = parseApiResponse(data)
 
 ### Conciseness rules (hard caps)
 
-- Max **8 findings**. Top **3** get the full schema; the rest collapse into a one-line table: `ID · severity · file:line · issue · fix direction`.
+- Max **8 findings** in the 🔴 and 🟠 tiers together. Top **3** get the full schema; the rest collapse into a one-line table: `ID · severity · file:line · issue · fix direction`.
+- 🟡 cleanups have no cap. Report each one that you find, because the user reads them all and decides which to post or fix. Put them last, in one table: `ID · file:line · issue · fix`. Do not let them push a 🔴 or 🟠 finding out of the report.
 - **Problem** statements are at most 2 sentences. Do not restate the diff. No praise padding.
-- If any 🔴 exists, 🟡 findings go table-only — do not elaborate cleanups while blockers stand.
-- Prefer a smaller number of high-conviction findings over a long list of cosmetic notes.
+- In the 🔴 and 🟠 tiers, prefer a smaller number of high-conviction findings over a long list.
 
 ### Next actions (required)
 
@@ -309,8 +383,13 @@ PR. Without one, leave the option out.
     severity labels, because the author has not seen this report. Start a
     cleanup comment with `Nit:`.
   - Put one finding in one comment, on lines of the post-change file that are
-    in the PR diff. A finding with no line in the diff, such as one about the
-    PR description, goes in the review body. Otherwise leave the body empty.
+    in the PR diff. Post each cleanup as its own `Nit:` comment. The user
+    deletes the ones that they do not want before they submit.
+  - Put the change-level points in the review body: the approach, the fit,
+    the effect outside the diff, and the missing parts. Write them as a short
+    list in the same plain style, and name the files that are the evidence.
+    A point that also has a line in the diff gets a line comment too. If the
+    review has no change-level point, leave the body empty.
   - GitHub allows one pending review for each user on each PR. Check for one
     from the user first; if it exists, stop and ask.
   - Write the request JSON to the scratchpad, never into the repo. Post it
@@ -333,7 +412,7 @@ fall back to a one-line text offer for the HTML report.
 When the user asks for the browser report:
 
 1. Copy `report-template.html` (next to this SKILL.md) to a temp/scratch directory — never into the repo. Name it `judo-review-<branch>.html` (use the short SHA for a detached `HEAD`).
-2. Replace the `__REVIEW_DATA__` placeholder with a JSON blob matching the schema documented at the top of the template: change summary, ownership, verdict, rationale, changed files (status added/modified/deleted, size deltas, 1k-threshold flags), an optional architecture module map (touched modules and their dependencies), and findings (id, severity, title, file, lines, problem, fix, optional unified `diff` or before/after code).
+2. Replace the `__REVIEW_DATA__` placeholder with a JSON blob matching the schema documented at the top of the template: change summary, ownership, verdict, rationale, the change assessment (intent, approach, fit, effect outside the diff, missing parts), changed files (status added/modified/deleted, size deltas, 1k-threshold flags), an optional architecture module map (touched modules and their dependencies), and findings (id, severity, title, file and lines or a `where` label, problem, optional evidence, fix, optional unified `diff` or before/after code).
 3. Prefer a real unified `diff` excerpt on a finding when the fix is concrete — the template renders it with red/green line coloring. Use before/after only when a diff would be noisy.
 4. Do not author or restyle HTML — only inject the JSON. Open the file with `open <path>` (macOS) or the platform equivalent.
 
@@ -342,22 +421,30 @@ When the user asks for the browser report:
 Do not approve merely because behavior seems correct.
 The bar for approval is:
 
+- the approach fits the intent, and the change fixes the cause of the problem
+- no second way to do something that the repo already does
+- no user of the touched code that the change breaks or did not update
+- no missing part that leaves the change half done
 - no clear structural regression
 - no obvious missed opportunity to make the implementation dramatically simpler when such a path is visible
 - no unjustified file-size explosion
 - no obvious spaghetti-growth from special-case branching
 - no obviously hacky or magical abstraction that makes the code harder to reason about
-- no unnecessary wrapper/cast/optionality churn obscuring the real design
+- no wrapper, cast, or optional parameter that hides an unclear contract between modules
 - no clear architecture-boundary leak, and no helper duplicated when a shared one already exists
 - no missed opportunity for an obvious decomposition that would materially improve maintainability
 
 Each of these counts as a blocker unless the author can justify it clearly:
 
+- the approach does not do what the intent says, or it fixes a symptom and leaves the cause
+- the PR adds a second way to do something that the repo already does
+- the PR changes behavior for a user of the touched code and does not update that user
+- the PR leaves out a part that the change needs, such as a migration or a caller
 - the PR preserves a lot of incidental complexity when there is a plausible code-judo move that would delete it
 - the PR pushes a file from below 1000 lines to above 1000 lines
 - the PR adds ad-hoc branching that makes an existing flow more tangled
 - the PR solves a local problem by scattering feature checks across shared code
-- the PR adds an unnecessary abstraction, wrapper, or cast-heavy contract that makes the design more indirect
+- the PR adds an abstraction, wrapper, or cast-heavy contract that hides an unclear contract between modules
 - the PR duplicates an existing helper or puts logic in the wrong layer when there is an obvious home for it
 
 If those conditions are not met, leave explicit, actionable feedback and push for a cleaner decomposition.

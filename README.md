@@ -65,6 +65,8 @@ Some skills shell out to tools you need to install separately:
 - Bun — used by the `watch-pr` and `orch` scripts in `poteto-mode/scripts/`, which install
   their own dependencies on first run
 - Node.js — used by the `.mjs` scripts in `poteto-mode` and `reflect`
+- Python 3 — used by the `antialgorithm` scripts. `check.py` also needs numpy, Pillow and
+  `rsvg-convert` (or the cairosvg package)
 
 ## Sources
 
@@ -85,6 +87,10 @@ Some skills shell out to tools you need to install separately:
   them name upstream skills that are not in this repo (`animate`,
   `find-animation-opportunities`, `improve-animations`, `pick-ui-library`,
   `remove-animations`), but only to say what is out of scope.
+- https://github.com/mankidev/antialgorithm (MIT), `antialgorithm` (synced to `71e13cd`,
+  2026-12-28, no local changes). Copy only `SKILL.md`, `visuals.md`, `LICENSE` and
+  `scripts/`. It runs only when you call `/antialgorithm`, because `skillOverrides` sets it
+  to `user-invocable-only`.
 
 ### pstack local changes
 

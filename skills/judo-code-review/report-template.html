@@ -20,6 +20,13 @@
     "summary": "One factual sentence: what the change does.",   // required
     "verdict": "REQUEST_CHANGES",     // "APPROVE" | "APPROVE_WITH_CHANGES" | "REQUEST_CHANGES"
     "rationale": "One sentence explaining the verdict.",
+    "assessment": {                   // optional — the change-level review; each value is plain text
+      "intent": "What the change is for.",
+      "approach": "The approach the author chose.",
+      "fit": "How it fits what the repo already does.",
+      "effect": "What it affects outside the diff.",
+      "missing": "What the change left out."
+    },
     "files": [                        // changed files; [] if not tracked
       {
         "path": "src/pipeline/run.ts",
@@ -44,9 +51,11 @@
         "id": "B1",                   // B*/S*/C* by tier
         "severity": "blocker",        // "blocker" | "structural" | "cleanup"
         "title": "Short imperative title",
-        "file": "src/pipeline/run.ts",
-        "lines": "88-141",            // "42" or "88-141"
+        "file": "src/pipeline/run.ts",   // omit for a change-level finding
+        "lines": "88-141",            // "42" or "88-141"; omit for a change-level finding
+        "where": "runPipeline() callers",  // optional — the decision or module, used when there is no "file"
         "problem": "Max two sentences.",
+        "evidence": "src/jobs/replay.ts:31, src/cli/backfill.ts:12",  // optional — places that show the problem
         "fix": "Sketch or fix direction, plain text.",
         "diff": "@@ -42,1 +42,1 @@\n-const x = data as any\n+const x = parse(data)",
                                       // optional unified diff excerpt — preferred for concrete fixes
@@ -152,6 +161,7 @@
   .banner.approve .verdict { color: var(--approve); }
   h2 { font-size: 15px; text-transform: uppercase; letter-spacing: 0.06em; color: var(--muted); margin: 36px 0 12px; scroll-margin-top: 52px; }
   .card { background: var(--surface); border: 1px solid var(--border); border-radius: 10px; padding: 6px 0; }
+  .card.assessment { padding: 6px 16px; }
   .tree { list-style: none; margin: 0; padding: 4px 14px; font-size: 14px; }
   .tree ul { list-style: none; margin: 0; padding-left: 20px; }
   .tree li { padding: 2px 0; }
@@ -396,13 +406,23 @@ function render() {
       <div class="finding-head">
         <span class="chip ${esc(f.severity)}">${esc(f.id)} · ${sev.label}</span>
         <span class="finding-title">${esc(f.title)}</span>
-        <span class="loc">${esc(f.file)}:${esc(f.lines)}</span>
+        <span class="loc">${esc(f.file ? (f.lines ? f.file + ":" + f.lines : f.file) : (f.where || ""))}</span>
       </div>
       <p><strong>Problem:</strong> ${esc(f.problem)}</p>
+      ${f.evidence ? `<p><strong>Evidence:</strong> <span class="loc">${esc(f.evidence)}</span></p>` : ""}
       <p><strong>Fix:</strong> ${esc(f.fix)}</p>
       ${code}
     </article>`;
   }).join("") || '<p class="empty">No findings.</p>';
+
+  const a = DATA.assessment || {};
+  const assessRows = [
+    ["Intent", a.intent], ["Approach", a.approach], ["Fit", a.fit],
+    ["Effect outside the diff", a.effect], ["Missing parts", a.missing],
+  ].filter(([, text]) => text);
+  const assessHtml = assessRows.length ? `<h2 id="assessment">Change assessment</h2>
+    <div class="card assessment">${assessRows.map(([label, text]) =>
+      `<p><strong>${label}:</strong> ${esc(text)}</p>`).join("")}</div>` : "";
 
   document.getElementById("app").innerHTML = `
     <div class="meta" id="summary">
@@ -417,6 +437,7 @@ function render() {
       <div class="rationale">${esc(DATA.rationale)}</div>
       <div class="counts">${counts}</div>
     </div>
+    ${assessHtml}
     ${files.length ? `<h2 id="files">Changed files</h2>
       <div class="card"><ul class="tree">${renderTree(buildTree(files))}</ul></div>` : ""}
     ${archHtml}
@@ -425,6 +446,7 @@ function render() {
 
   const sections = [
     ["#summary", "Summary"],
+    assessHtml ? ["#assessment", "Assessment"] : null,
     files.length ? ["#files", "Files"] : null,
     archHtml ? ["#architecture", "Architecture"] : null,
     ["#findings", "Findings"],
